@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Digital-стратегия LigaStore</title>
+    <!-- Подключение Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Подключение Three.js для 3D-анимации -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        /* Настройка шрифта Inter для всего документа */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            color: #1e293b; /* Dark Slate Blue */
+            scroll-behavior: smooth; /* Плавный скролл для всей страницы */
+            /* ИСПРАВЛЕНИЕ: Градиентный фон перенесен на body */
+            background: linear-gradient(to bottom right, #f0f4f8, #e6f0fa);
+        }
+        /* Основная обертка теперь прозрачная */
+        #app-wrapper {
+            position: relative;
+            z-index: 1; /* Устанавливаем stacking context */
+            background-color: transparent;
+        }
+        /* Стиль для 3D-фона */
+        #bg-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: -1; /* ИСПРАВЛЕНИЕ: Помещаем canvas ЗА весь остальной контент */
+            pointer-events: none; /* Анимация не будет перехватывать клики мыши */
+        }
+        
+        /* Улучшения дизайна: эффект "матового стекла" для контентных блоков */
+        .content-section, header, #toc-drawer {
+            background-color: rgba(255, 255, 255, 0.85);
+            -webkit-backdrop-filter: blur(10px);
+            backdrop-filter: blur(10px);
+        }
+        
+        header {
+            z-index: 20;
+        }
+
+        /* Ультра-минималистичный скроллбар */
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background-color: #e2e8f0; border-radius: 3px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        
+        /* Стилизация для плавного перехода боковой панели (Drawer) */
+        .drawer {
+            transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+            z-index: 50; 
+        }
+        .overlay {
+            transition: opacity 0.3s ease-out;
+            z-index: 40; 
+        }
+
+        /* Стиль для секций (details) */
+        .content-section {
+            border: 1px solid rgba(226, 232, 240, 0.7);
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
+        }
+        /* Стиль для интерактивных задач */
+        .task-item {
+            cursor: pointer;
+            transition: background-color 0.2s ease-in-out;
+        }
+        .task-item:hover {
+            background-color: rgba(247, 250, 252, 0.7);
+        }
+    </style>
+    <script>
+        // Конфигурация Tailwind CSS. Ошибки не будет, так как этот скрипт выполнится после загрузки основного.
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'accent': '#1e293b',
+                        'success': '#10b981',
+                        'working': '#f59e0b',
+                    },
+                }
+            }
+        }
+    </script>
+</head>
+<body class="min-h-screen">
+
+<!-- Элемент Canvas для 3D-анимации -->
+<canvas id="bg-canvas"></canvas>
+
+<!-- Основной контейнер-обертка для всего контента -->
+<div id="app-wrapper">
+    <!-- 1. Наложение-затемнение (Overlay) -->
+    <div id="overlay" class="overlay fixed inset-0 bg-accent bg-opacity-10 hidden opacity-0 lg:hidden"></div>
+
+    <!-- HEADER - Минималистичный, плавающий -->
+    <header class="shadow-sm p-4 flex flex-col sm:flex-row justify-between items-center sticky top-0 border-b border-gray-100">
+        <div class="flex justify-between items-center w-full sm:w-auto mb-2 sm:mb-0">
+            <h1 class="text-2xl font-extrabold text-accent tracking-tight">LigaStore Strategy</h1>
+            <button id="menuButton" type="button" aria-label="Открыть меню" aria-controls="toc-drawer" aria-expanded="false" class="lg:hidden p-2 text-accent rounded-lg hover:bg-gray-100/50 transition duration-150 ml-4">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+                </svg>
+            </button>
+        </div>
+        <form id="searchForm" role="search" class="controls flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+            <div class="relative w-full sm:w-64">
+                 <input type="search" id="searchInput" placeholder="Поиск по документу..." class="p-2 pl-10 border border-gray-200 rounded-xl focus:ring-accent/50 focus:border-accent/50 w-full text-sm placeholder-gray-400 bg-white/80">
+                 <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+            </div>
+            <button type="submit" class="bg-accent hover:bg-gray-700 text-white font-medium py-2 px-4 rounded-xl shadow-md transition duration-200 text-sm">Найти</button>
+        </form>
+    </header>
+
+    <!-- Используется Flexbox для более надежной верстки сайдбара -->
+    <div class="container max-w-7xl mx-auto relative z-10 lg:flex lg:gap-8">
+        <!-- Оглавление (TOC) -->
+        <nav id="toc-drawer" aria-label="Основное оглавление" class="drawer fixed top-0 left-0 w-64 h-full transform -translate-x-full lg:transform-none lg:static lg:w-64 xl:w-80 lg:p-6 p-4 lg:sticky lg:top-24 custom-scrollbar overflow-y-auto max-h-screen lg:max-h-[calc(100vh-6rem)] shadow-xl lg:shadow-none border-r border-gray-100 flex-shrink-0">
+            <div class="flex justify-between items-center mb-6 border-b pb-4 lg:hidden">
+                <h2 class="text-xl font-bold text-accent">Оглавление</h2>
+                <button id="closeDrawerButton" type="button" aria-label="Закрыть меню" class="p-1 text-gray-500 hover:text-red-500 transition duration-150 rounded-full">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+            <ul id="toc-list" class="space-y-3 lg:space-y-4">
+                <li class="group"><a href="#intro" class="toc-link text-sm font-medium text-gray-600 hover:text-accent transition duration-150 block p-2 -ml-2 rounded-lg group-hover:bg-gray-100/50">Введение</a></li>
+                <li class="group"><a href="#goals" class="toc-link text-sm font-medium text-gray-600 hover:text-accent transition duration-150 block p-2 -ml-2 rounded-lg group-hover:bg-gray-100/50">Цели и KPI</a></li>
+                <li class="group"><a href="#audience" class="toc-link text-sm font-medium text-gray-600 hover:text-accent transition duration-150 block p-2 -ml-2 rounded-lg group-hover:bg-gray-100/50">Целевая аудитория</a></li>
+                <li class="group"><a href="#website" class="toc-link text-sm font-medium text-gray-600 hover:text-accent transition duration-150 block p-2 -ml-2 rounded-lg group-hover:bg-gray-100/50">Веб-сайт</a></li>
+                <li class="group"><a href="#seo" class="toc-link text-sm font-medium text-gray-600 hover:text-accent transition duration-150 block p-2 -ml-2 rounded-lg group-hover:bg-gray-100/50">SEO-стратегия</a></li>
+                <li class="group"><a href="#content" class="toc-link text-sm font-medium text-gray-600 hover:text-accent transition duration-150 block p-2 -ml-2 rounded-lg group-hover:bg-gray-100/50">Контент-маркетинг</a></li>
+                <li class="group"><a href="#ppc" class="toc-link text-sm font-medium text-gray-600 hover:text-accent transition duration-150 block p-2 -ml-2 rounded-lg group-hover:bg-gray-100/50">Реклама и маркетплейсы</a></li>
+                <li class="group"><a href="#smm" class="toc-link text-sm font-medium text-gray-600 hover:text-accent transition duration-150 block p-2 -ml-2 rounded-lg group-hover:bg-gray-100/50">SMM</a></li>
+                <li class="group"><a href="#crm" class="toc-link text-sm font-medium text-gray-600 hover:text-accent transition duration-150 block p-2 -ml-2 rounded-lg group-hover:bg-gray-100/50">CRM и Bitrix24</a></li>
+                <li class="group"><a href="#influencer" class="toc-link text-sm font-medium text-gray-600 hover:text-accent transition duration-150 block p-2 -ml-2 rounded-lg group-hover:bg-gray-100/50">Инфлюенс-маркетинг</a></li>
+                <li class="group"><a href="#omnichannel" class="toc-link text-sm font-medium text-gray-600 hover:text-accent transition duration-150 block p-2 -ml-2 rounded-lg group-hover:bg-gray-100/50">Омниканальность</a></li>
+                <li class="group"><a href="#automation" class="toc-link text-sm font-medium text-gray-600 hover:text-accent transition duration-150 block p-2 -ml-2 rounded-lg group-hover:bg-gray-100/50">Автоматизация и AI</a></li>
+                <li class="group"><a href="#roadmap" class="toc-link text-sm font-bold text-accent transition duration-150 block p-2 -ml-2 rounded-lg bg-gray-100/70">Дорожная карта</a></li>
+                <li class="group"><a href="#budget" class="toc-link text-sm font-medium text-gray-600 hover:text-accent transition duration-150 block p-2 -ml-2 rounded-lg group-hover:bg-gray-100/50">Бюджет</a></li>
+                <li class="group"><a href="#effects" class="toc-link text-sm font-medium text-gray-600 hover:text-accent transition duration-150 block p-2 -ml-2 rounded-lg group-hover:bg-gray-100/50">Ожидаемые эффекты</a></li>
+            </ul>
+        </nav>
+
+        <!-- Основное содержимое -->
+        <main class="content flex-1 p-4 sm:p-8 lg:p-12 min-w-0"> <!-- min-w-0 важен, чтобы контент не выталкивал сайдбар -->
+            <div class="space-y-8">
+                <!-- ВВЕДЕНИЕ -->
+                <section id="intro" class="content-section">
+                  <details open class="group p-6 sm:p-8">
+                    <summary class="cursor-pointer list-none outline-none flex justify-between items-start transition duration-300">
+                        <div class="flex flex-col">
+                            <h2 class="text-3xl font-bold text-accent group-hover:text-success transition duration-300">Введение</h2>
+                            <p class="summary-desc text-sm text-gray-500 mt-2 transition duration-300 group-open:hidden">Общее описание компании и текущего положения</p>
+                        </div>
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-400 group-hover:text-accent transition duration-300 transform group-open:rotate-180 flex-shrink-0 ml-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+                    </summary>
+                    <div class="mt-6 text-gray-700 leading-relaxed pt-4 border-t border-gray-100">
+                        <p class="mb-4">Компания <strong>LigaStore</strong> – официальный представитель брендов PIT, TOTAL, Rollindog, ТЭМП и кондиционеров Smart-g в Казахстане. При высоком уровне интернет-проникновения в Казахстана (около 90% населения) и стремительном росте онлайн-торговли, присутствие в цифровой среде становится ключевым фактором успеха.</p>
+                        <p>На данный момент цифровое присутствие LigaStore развито недостаточно: отсутствует единая платформа и системный подход к онлайн-продвижению. Настоящая digital-стратегия призвана <strong>повысить узнаваемость, увеличить онлайн-продажи</strong> и закрепить репутацию надежного партнера в мире инструментов.</p>
+                    </div>
+                  </details>
+                </section>
+                
+                <!-- ЦЕЛИ И KPI -->
+                <section id="goals" class="content-section">
+                    <details class="group p-6 sm:p-8">
+                        <summary class="cursor-pointer list-none outline-none flex justify-between items-start transition duration-300">
+                            <div class="flex flex-col">
+                                <h2 class="text-3xl font-bold text-accent group-hover:text-success transition duration-300">Цели и ключевые показатели (KPI)</h2>
+                                <p class="summary-desc text-sm text-gray-500 mt-2 transition duration-300 group-open:hidden">Основные цели стратегии и как измеряется успех</p>
+                            </div>
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-400 group-hover:text-accent transition duration-300 transform group-open:rotate-180 flex-shrink-0 ml-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+                        </summary>
+                        <div class="mt-6 text-gray-700 leading-relaxed pt-4 border-t border-gray-100">
+                            <p class="mb-3 font-semibold">Стратегия сфокусирована на четырех ключевых целях:</p>
+                            <ul class="list-disc list-inside space-y-3 ml-4">
+                                <li><strong>Повышение узнаваемости бренда:</strong> Рост прямого трафика, поисковых запросов и упоминаний в соцсетях.</li>
+                                <li><strong>Рост онлайн-продаж и лидов:</strong> Ежемесячный рост выручки интернет-магазина и увеличение конверсии посетителей.</li>
+                                <li><strong>Расширение аудитории и охвата:</strong> Рост общего трафика и уровня вовлеченности в социальных сетях.</li>
+                                <li><strong>Укрепление лояльности и доверия:</strong> Рост базы постоянных клиентов и повышение среднего рейтинга в интернете.</li>
+                            </ul>
+                            <p class="mt-4 text-sm text-gray-600">Цель первого полугодия: запуск нового сайта и достижение на нём <strong>не менее 5 000 посетителей в месяц</strong>.</p>
+                        </div>
+                    </details>
+                </section>
+
+                <!-- ЦЕЛЕВАЯ АУДИТОРИЯ -->
+                <section id="audience" class="content-section">
+                    <details class="group p-6 sm:p-8">
+                        <summary class="cursor-pointer list-none outline-none flex justify-between items-start transition duration-300">
+                            <div class="flex flex-col">
+                                <h2 class="text-3xl font-bold text-accent group-hover:text-success transition duration-300">Целевая аудитория</h2>
+                                <p class="summary-desc text-sm text-gray-500 mt-2 transition duration-300 group-open:hidden">Ключевые сегменты клиентов LigaStore</p>
+                            </div>
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-400 group-hover:text-accent transition duration-300 transform group-open:rotate-180 flex-shrink-0 ml-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+                        </summary>
+                        <div class="mt-6 text-gray-700 leading-relaxed pt-4 border-t border-gray-100">
+                            <p class="mb-3 font-semibold">LigaStore работает в двух ключевых сегментах:</p>
+                            <ul class="list-disc list-inside space-y-3 ml-4">
+                                <li><strong>Строители и домашние мастера (DIY):</strong> Важны надежность, цена и гарантия инструмента.</li>
+                                <li><strong>Коммерческие/бытовые пользователи климата (Smart-g):</strong> Интересуют характеристики, надежность бренда и квалифицированный сервис установки.</li>
+                            </ul>
+                            <p class="mt-4">Географический охват — весь Казахстан. Важно адаптировать коммуникации под боли каждой группы.</p>
+                        </div>
+                    </details>
+                </section>
+
+                <!-- ВЕБ-САЙТ И БРЕНД-САЙТЫ -->
+                <section id="website" class="content-section">
+                    <details class="group p-6 sm:p-8">
+                        <summary class="cursor-pointer list-none outline-none flex justify-between items-start transition duration-300">
+                            <div class="flex flex-col">
+                                <h2 class="text-3xl font-bold text-accent group-hover:text-success transition duration-300">Веб-сайт и бренд-сайты</h2>
+                                <p class="summary-desc text-sm text-gray-500 mt-2 transition duration-300 group-open:hidden">Собственный интернет-магазин как основа присутствия онлайн</p>
+                            </div>
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-400 group-hover:text-accent transition duration-300 transform group-open:rotate-180 flex-shrink-0 ml-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+                        </summary>
+                        <div class="mt-6 text-gray-700 leading-relaxed pt-4 border-t border-gray-100">
+                            <p class="mb-3 font-semibold">Ключевые требования к новой платформе (единый интернет-магазин):</p>
+                            <ul class="list-disc list-inside space-y-3 ml-4">
+                                <li><strong>Современный e-commerce:</strong> Адаптивный дизайн, удобный каталог, онлайн-оплата, интеграция с доставкой.</li>
+                                <li><strong>Прозрачность:</strong> Четкое указание, что LigaStore – официальный представитель (гарантии, сервис).</li>
+                                <li><strong>Локализация:</strong> Полная двуязычность (русский и казахский).</li>
+                                <li><strong>Интеграция:</strong> Установка Google Analytics GA4 и Яндекс.Метрики.</li>
+                            </ul>
+                        </div>
+                    </details>
+                </section>
+
+                <!-- SEO-СТРАТЕГИЯ -->
+                <section id="seo" class="content-section">
+                    <details class="group p-6 sm:p-8">
+                        <summary class="cursor-pointer list-none outline-none flex justify-between items-start transition duration-300">
+                            <div class="flex flex-col">
+                                <h2 class="text-3xl font-bold text-accent group-hover:text-success transition duration-300">SEO-стратегия</h2>
+                                <p class="summary-desc text-sm text-gray-500 mt-2 transition duration-300 group-open:hidden">Поисковая оптимизация для привлечения органического трафика</p>
+                            </div>
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-400 group-hover:text-accent transition duration-300 transform group-open:rotate-180 flex-shrink-0 ml-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+                        </summary>
+                        <div class="mt-6 text-gray-700 leading-relaxed pt-4 border-t border-gray-100">
+                            <p class="mb-3 font-semibold">SEO – приоритет для устойчивого трафика:</p>
+                            <ul class="list-disc list-inside space-y-3 ml-4">
+                                <li><strong>Техническая оптимизация:</strong> Скорость загрузки (PageSpeed 80+), мобильная адаптивность, корректный robots.txt и sitemap.xml.</li>
+                                <li><strong>On-page:</strong> Сбор ядра, уникальные тексты, правильные заголовки и мета-описания.</li>
+                                <li><strong>Локальное SEO:</strong> Оптимизация в Google Мой Бизнес и Яндекс.Справочник.</li>
+                                <li><strong>Контент:</strong> Создание блога для расширения семантического покрытия.</li>
+                            </ul>
+                            <p class="mt-4 text-sm text-gray-600">Ожидаемый рост органического трафика — через 4–6 месяцев.</p>
+                        </div>
+                    </details>
+                </section>
+
+                <!-- КОНТЕНТ-МАРКЕТИНГ -->
+                <section id="content" class="content-section">
+                    <details class="group p-6 sm:p-8">
+                        <summary class="cursor-pointer list-none outline-none flex justify-between items-start transition duration-300">
+                            <div class="flex flex-col">
+                                <h2 class="text-3xl font-bold text-accent group-hover:text-success transition duration-300">Контент-маркетинг</h2>
+                                <p class="summary-desc text-sm text-gray-500 mt-2 transition duration-300 group-open:hidden">Создание полезного контента для привлечения и доверия</p>
+                            </div>
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-400 group-hover:text-accent transition duration-300 transform group-open:rotate-180 flex-shrink-0 ml-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+                        </summary>
+                        <div class="mt-6 text-gray-700 leading-relaxed pt-4 border-t border-gray-100">
+                            <p class="mb-3 font-semibold">Контент-план (2-4 материала в месяц) должен включать:</p>
+                            <ul class="list-disc list-inside space-y-3 ml-4">
+                                <li><strong>Экспертный блог:</strong> Обзоры новинок, руководства «Как выбрать...», кейсы клиентов.</li>
+                                <li><strong>Мультимедиа:</strong> Фото, инфографика и видео-обзоры.</li>
+                                <li>
+                                    <strong class="text-accent">Экспертность и Компетентность:</strong>
+                                    <div class="mt-2 p-3 ml-[-8px] bg-blue-50/80 border border-blue-200 rounded-lg text-sm text-gray-700 space-y-1">
+                                        <p class="font-medium flex items-start">
+                                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2 mt-0.5 text-blue-600 flex-shrink-0" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M6 2a2 2 0 00-2 2v12a2 2 0 002 2h8a2 2 0 002-2V4a2 2 0 00-2-2H6zm3 4a1 1 0 011-1h1a1 1 0 110 2h-1a1 1 0 01-1-1zm1 4a1 1 0 000 2h3a1 1 0 100-2h-3z" clip-rule="evenodd" /></svg>
+                                            Материалы должны готовиться или проходить проверку
+                                        </p>
+                                        <ul class="list-disc list-inside ml-7 text-gray-600 space-y-0.5">
+                                            <li>**Инженерами** сервисного центра (технические обзоры, инструкции по ремонту).</li>
+                                            <li>**Опытными менеджерами** (практические руководства по выбору оборудования).</li>
+                                        </ul>
+                                        <p class="pt-2 text-xs text-gray-500 italic">Такой подход превращает LigaStore из продавца в экспертного партнера, укрепляя доверие и повышая авторитетность контента в поисковых системах (E-E-A-T).</p>
+                                    </div>
+                                </li>
+                            </ul>
+                        </div>
+                    </details>
+                </section>
+
+                <!-- КОНТЕКСТНАЯ РЕКЛАМА И МАРКЕТПЛЕЙСЫ -->
+                <section id="ppc" class="content-section">
+                    <details class="group p-6 sm:p-8">
+                        <summary class="cursor-pointer list-none outline-none flex justify-between items-start transition duration-300">
+                            <div class="flex flex-col">
+                                <h2 class="text-3xl font-bold text-accent group-hover:text-success transition duration-300">Контекстная реклама и маркетплейсы</h2>
+                                <p class="summary-desc text-sm text-gray-500 mt-2 transition duration-300 group-open:hidden">Платные кампании (SEM, таргетинг) и продвижение на площадках</p>
+                            </div>
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-400 group-hover:text-accent transition duration-300 transform group-open:rotate-180 flex-shrink-0 ml-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+                        </summary>
+                        <div class="mt-6 text-gray-700 leading-relaxed pt-4 border-t border-gray-100">
+                            <p class="mb-3 font-semibold">Использование платных каналов для быстрого роста продаж:</p>
+                            <ul class="list-disc list-inside space-y-3 ml-4">
+                                <li><strong>Контекст (SEM):</strong> Google Ads и Яндекс.Директ. Фокус на брендовых запросах и УТП («Официальный дилер»).</li>
+                                <li><strong>Таргетинг:</strong> Meta и TikTok Ads. Сегментирование по интересам, ремаркетинг.</li>
+                                <li><strong>Маркетплейсы:</strong> Платное продвижение на <strong>Kaspi.kz</strong>.</li>
+                                <li><strong>Оптимизация:</strong> Постоянное отслеживание CPA и A/B-тестирование креативов.</li>
+                            </ul>
+                        </div>
+                    </details>
+                </section>
+                
+                <!-- SMM -->
+                <section id="smm" class="content-section">
+                    <details class="group p-6 sm:p-8">
+                        <summary class="cursor-pointer list-none outline-none flex justify-between items-start transition duration-300">
+                            <div class="flex flex-col">
+                                <h2 class="text-3xl font-bold text-accent group-hover:text-success transition duration-300">SMM: Meta, TikTok, YouTube, Telegram</h2>
+                                <p class="summary-desc text-sm text-gray-500 mt-2 transition duration-300 group-open:hidden">Стратегия присутствия в социальных медиа и мессенджерах</p>
+                            </div>
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-400 group-hover:text-accent transition duration-300 transform group-open:rotate-180 flex-shrink-0 ml-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+                        </summary>
+                        <div class="mt-6 text-gray-700 leading-relaxed pt-4 border-t border-gray-100">
+                            <p class="mb-3 font-semibold">Использование платформ для узнаваемости и лояльности:</p>
+                            <ul class="list-disc list-inside space-y-3 ml-4">
+                                <li><strong>YouTube:</strong> Ключевой канал для обзоров, тест-драйвов и инструкций.</li>
+                                <li><strong>Instagram:</strong> Визуальный контент, Stories, демонстрация использования в реальных условиях.</li>
+                                <li><strong>TikTok:</strong> Короткие, динамичные видео для привлечения молодой аудитории.</li>
+                                <li><strong>Telegram:</strong> Оперативная коммуникация, акции, эксклюзивные предложения для подписчиков.</li>
+                            </ul>
+                        </div>
+                    </details>
+                </section>
+
+                <!-- CRM И BITRIX24 -->
+                <section id="crm" class="content-section">
+                    <details class="group p-6 sm:p-8">
+                        <summary class="cursor-pointer list-none outline-none flex justify-between items-start transition duration-300">
+                            <div class="flex flex-col">
+                                <h2 class="text-3xl font-bold text-accent group-hover:text-success transition duration-300">CRM и Bitrix24</h2>
+                                <p class="summary-desc text-sm text-gray-500 mt-2 transition duration-300 group-open:hidden">Систематизация продаж и построение долгосрочных отношений с клиентами</p>
+                            </div>
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-400 group-hover:text-accent transition duration-300 transform group-open:rotate-180 flex-shrink-0 ml-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+                        </summary>
+                        <div class="mt-6 text-gray-700 leading-relaxed pt-4 border-t border-gray-100">
+                            <p class="mb-3 font-semibold">Внедрение <strong>Bitrix24</strong> для управления лидами и CRM-маркетинга:</p>
+                            <ul class="list-disc list-inside space-y-3 ml-4">
+                                <li><strong>Единая база:</strong> Все контакты (сайт, соцсети, маркетплейсы) в одном месте.</li>
+                                <li><strong>Автоматизация:</strong> Интеграция с формами, мессенджерами и IP-телефонией.</li>
+                                <li><strong>Сегментация:</strong> Автоматические цепочки коммуникации (триггерные рассылки, предложения расходников).</li>
+                                <li><strong>Сквозная аналитика:</strong> Отслеживание источника лида и конверсии на каждом этапе воронки.</li>
+                            </ul>
+                        </div>
+                    </details>
+                </section>
+
+                <!-- ИНФЛЮЕНС-МАРКЕТИНГ -->
+                <section id="influencer" class="content-section">
+                    <details class="group p-6 sm:p-8">
+                        <summary class="cursor-pointer list-none outline-none flex justify-between items-start transition duration-300">
+                            <div class="flex flex-col">
+                                <h2 class="text-3xl font-bold text-accent group-hover:text-success transition duration-300">Инфлюенс-маркетинг</h2>
+                                <p class="summary-desc text-sm text-gray-500 mt-2 transition duration-300 group-open:hidden">Сотрудничество с лидерами мнений для повышения доверия и продаж</p>
+                            </div>
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-400 group-hover:text-accent transition duration-300 transform group-open:rotate-180 flex-shrink-0 ml-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+                        </summary>
+                        <div class="mt-6 text-gray-700 leading-relaxed pt-4 border-t border-gray-100">
+                            <p class="mb-3 font-semibold">Работа с блогерами, чья аудитория совпадает с ЦА LigaStore:</p>
+                            <ul class="list-disc list-inside space-y-3 ml-4">
+                                <li><strong>Категории:</strong> DIY и ремонт, Технические эксперты.</li>
+                                <li><strong>Форматы:</strong> Развернутые обзоры, нативные интеграции, розыгрыши и промокоды.</li>
+                                <li><strong>Приоритет:</strong> Микроинфлюенсеры с высокой вовлеченностью для повышения доверия.</li>
+                                <li><strong>Анализ:</strong> Обязательный трекинг продаж по уникальным ссылкам.</li>
+                            </ul>
+                        </div>
+                    </details>
+                </section>
+                
+                <!-- ОМНИКАНАЛЬНОСТЬ И ОФЛАЙН -->
+                <section id="omnichannel" class="content-section">
+                    <details class="group p-6 sm:p-8">
+                        <summary class="cursor-pointer list-none outline-none flex justify-between items-start transition duration-300">
+                            <div class="flex flex-col">
+                                <h2 class="text-3xl font-bold text-accent group-hover:text-success transition duration-300">Омниканальность и офлайн</h2>
+                                <p class="summary-desc text-sm text-gray-500 mt-2 transition duration-300 group-open:hidden">Интеграция онлайн- и офлайн-присутствия</p>
+                            </div>
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-400 group-hover:text-accent transition duration-300 transform group-open:rotate-180 flex-shrink-0 ml-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+                        </summary>
+                        <div class="mt-6 text-gray-700 leading-relaxed pt-4 border-t border-gray-100">
+                            <p class="mb-3 font-semibold">Создание бесшовного клиентского опыта:</p>
+                            <ul class="list-disc list-inside space-y-3 ml-4">
+                                <li><strong>Click and Collect:</strong> Заказ онлайн с самовывозом из магазина в Алматы.</li>
+                                <li><strong>Единая лояльность:</strong> Бонусы, накопленные онлайн, действуют офлайн, и наоборот.</li>
+                                <li><strong>QR-коды в офлайне:</strong> Размещение кодов, ведущих на обзоры и инструкции на сайте.</li>
+                                <li><strong>CRM-доступ:</strong> Менеджеры в магазине видят онлайн-историю клиента.</li>
+                            </ul>
+                        </div>
+                    </details>
+                </section>
+                
+                <!-- АВТОМАТИЗАЦИЯ И AI-ПРОДАВЕЦ -->
+                <section id="automation" class="content-section">
+                    <details class="group p-6 sm:p-8">
+                        <summary class="cursor-pointer list-none outline-none flex justify-between items-start transition duration-300">
+                            <div class="flex flex-col">
+                                <h2 class="text-3xl font-bold text-accent group-hover:text-success transition duration-300">Автоматизация и AI-продавец</h2>
+                                <p class="summary-desc text-sm text-gray-500 mt-2 transition duration-300 group-open:hidden">Внедрение технологий для оптимизации процессов и повышения качества обслуживания</p>
+                            </div>
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-400 group-hover:text-accent transition duration-300 transform group-open:rotate-180 flex-shrink-0 ml-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+                        </summary>
+                        <div class="mt-6 text-gray-700 leading-relaxed pt-4 border-t border-gray-100">
+                            <p class="mb-3 font-semibold">Использование технологий для обслуживания 24/7:</p>
+                            <ul class="list-disc list-inside space-y-3 ml-4">
+                                <li><strong>Интеграция:</strong> Связь CMS (сайта) со складским учётом (1С) для актуальных остатков и цен.</li>
+                                <li><strong>AI-чат-бот:</strong> Обученный на базе знаний LigaStore. Отвечает на 80% типовых вопросов, квалифицирует лиды.</li>
+                                <li><strong>Автоматизированный A/B-тестинг:</strong> Постоянная оптимизация посадочных страниц и объявлений.</li>
+                            </ul>
+                        </div>
+                    </details>
+                </section>
+                
+                <!-- ДОРОЖНАЯ КАРТА (Обновленная логика) -->
+                <section id="roadmap" class="content-section border-2 border-accent/20">
+                    <details open class="group p-6 sm:p-8">
+                        <summary class="cursor-pointer list-none outline-none flex justify-between items-start transition duration-300">
+                            <div class="flex flex-col">
+                                <h2 class="text-3xl font-bold text-accent group-hover:text-success transition duration-300">Дорожная карта (12 месяцев)</h2>
+                                <p class="summary-desc text-sm text-gray-500 mt-2 transition duration-300 group-open:hidden">План реализации стратегии по кварталам</p>
+                            </div>
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-400 group-hover:text-accent transition duration-300 transform group-open:rotate-180 flex-shrink-0 ml-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+                        </summary>
+                        <div class="mt-6 text-gray-700 leading-relaxed pt-4 border-t border-gray-100">
+                            <h3 class="text-xl font-semibold mb-6 text-accent border-b pb-2">Статус по кварталам:</h3>
+                            <div id="roadmap-container" class="space-y-6">
+                                <!-- Контент дорожной карты будет сгенерирован JS -->
+                            </div>
+                        </div>
+                    </details>
+                </section>
+                
+                <!-- РАСПРЕДЕЛЕНИЕ БЮДЖЕТА -->
+                <section id="budget" class="content-section">
+                    <details class="group p-6 sm:p-8">
+                        <summary class="cursor-pointer list-none outline-none flex justify-between items-start transition duration-300">
+                            <div class="flex flex-col">
+                                <h2 class="text-3xl font-bold text-accent group-hover:text-success transition duration-300">Распределение бюджета</h2>
+                                <p class="summary-desc text-sm text-gray-500 mt-2 transition duration-300 group-open:hidden">Примерное распределение годового маркетингового бюджета (Digital)</p>
+                            </div>
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-400 group-hover:text-accent transition duration-300 transform group-open:rotate-180 flex-shrink-0 ml-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+                        </summary>
+                        <div class="mt-6 text-gray-700 leading-relaxed pt-4 border-t border-gray-100">
+                            <p class="mb-3 font-semibold">Распределение (фокус на быстрый рост продаж):</p>
+                            <ul class="list-disc list-inside space-y-3 ml-4">
+                                <li><strong>Контекстная реклама (SEM):</strong> 40%</li>
+                                <li><strong>Таргетированная реклама (Meta/TikTok/YouTube):</strong> 30%</li>
+                                <li><strong>Продвижение на Маркетплейсах (Kaspi.kz):</strong> 15%</li>
+                                <li><strong>Контент-маркетинг (Блог/Видео):</strong> 10%</li>
+                                <li><strong>SMM/Инфлюенс-маркетинг:</strong> 5%</li>
+                            </ul>
+                            <p class="mt-4 text-xs text-gray-500 italic">Распределение подлежит ежеквартальной корректировке в зависимости от ROI.</p>
+                        </div>
+                    </details>
+                </section>
+                
+                <!-- ОЖИДАЕМЫЕ ЭФФЕКТЫ -->
+                <section id="effects" class="content-section">
+                    <details class="group p-6 sm:p-8">
+                        <summary class="cursor-pointer list-none outline-none flex justify-between items-start transition duration-300">
+                            <div class="flex flex-col">
+                                <h2 class="text-3xl font-bold text-accent group-hover:text-success transition duration-300">Ожидаемые эффекты</h2>
+                                <p class="summary-desc text-sm text-gray-500 mt-2 transition duration-300 group-open:hidden">Прогноз результатов реализации стратегии</p>
+                            </div>
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-400 group-hover:text-accent transition duration-300 transform group-open:rotate-180 flex-shrink-0 ml-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+                        </summary>
+                        <div class="mt-6 text-gray-700 leading-relaxed pt-4 border-t border-gray-100">
+                            <p class="mb-3 font-semibold">Прогноз на 12 месяцев:</p>
+                            <ul class="list-disc list-inside space-y-3 ml-4">
+                                <li><strong>Рост онлайн-продаж:</strong> Увеличение выручки на 100-150%.</li>
+                                <li><strong>Увеличение узнаваемости:</strong> Выход в ТОП-3 по брендовым запросам и рост органического трафика на 50%+.</li>
+                                <li><strong>Повышение лояльности:</strong> Рост показателя повторных покупок (LTV) благодаря CRM.</li>
+                                <li><strong>Улучшение контроля:</strong> Сквозная аналитика и управляемый процесс продаж.</li>
+                                <li><strong>Масштабирование:</strong> Создание отлаженной цифровой экосистемы для тиражирования.</li>
+                            </ul>
+                            <p class="mt-4 text-sm text-gray-600">Суммарный экономический эффект выйдет в положительную область к концу первого года.</p>
+                        </div>
+                    </details>
+                </section>
+            </div>
+        </main>
+    </div>
+</div>
+
+<!-- Модальное окно для уведомлений -->
+<div id="alert-modal" role="alert" aria-live="assertive" class="fixed top-5 right-5 bg-accent text-white py-2 px-4 rounded-lg shadow-lg opacity-0 transition-opacity duration-300 z-[100]">
+  <p id="alert-message"></p>
+</div>
+
+<!-- Application Logic (No Firebase) -->
+<script type="module">
+    // --- Data & Constants ---
+    const roadmapData = [
+        { id: 'Q1', title: 'Квартал 1 (Фундамент)', tasks: ['Разработка и запуск нового единого интернет-магазина (MVP).', 'Интеграция сайта с 1С (актуальные остатки, цены).', 'Внедрение и настройка Bitrix24 (воронки продаж, лидогенерация).', 'Установка GA4 и Яндекс.Метрики, настройка целей.', 'Сбор семантического ядра и оптимизация мета-тегов (On-page SEO).'] },
+        { id: 'Q2', title: 'Квартал 2 (Рост и тестирование)', tasks: ['Запуск и оптимизация Google Ads (поиск, ремаркетинг).', 'Запуск рекламных кампаний на Kaspi.kz.', 'Разработка контент-плана и публикация первых 8 экспертных статей/видео.', 'Активизация SMM (Instagram, TikTok) и публикация 20+ единиц контента.', 'Первое сотрудничество с микроинфлюенсерами (2-3 блогера).'] },
+        { id: 'Q3', title: 'Квартал 3 (Масштабирование)', tasks: ['Внедрение AI-чат-бота (обучение на FAQ и базе знаний).', 'Настройка автоматических цепочек CRM-маркетинга (триггерные рассылки).', 'Расширение контента (12+ единиц, включая видео-обзоры и инструкции).', 'Старт Off-page SEO (работа с ссылочной массой и каталогами).', 'A/B-тестирование ключевых посадочных страниц и форм.'] },
+        { id: 'Q4', title: 'Квартал 4 (Интеграция и оптимизация)', tasks: ['Внедрение омниканальности (единая лояльность, Click and Collect).', 'Оптимизация сквозной аналитики (от клика до продажи) и отчетов.', 'Годовая оценка ROI и CPA по всем каналам.', 'Финальный анализ рынка и планирование стратегии на следующий год.'] }
+    ];
+
+    let currentRoadmapState = {};
+
+    // --- Roadmap Logic ---
+    function parseStateFromUrl() {
+        const state = {};
+        const hash = window.location.hash.substring(1);
+        if (!hash) return {};
+        const params = new URLSearchParams(hash);
+        for (const [quarterId, taskIndices] of params.entries()) {
+            state[quarterId] = {};
+            const indices = taskIndices.split(',');
+            indices.forEach(index => {
+                if(index) state[quarterId][`task_${index}`] = true;
+            });
+        }
+        return state;
+    }
+
+    function encodeStateToUrl(state) {
+        const params = new URLSearchParams();
+        for (const quarterId in state) {
+            const completedIndices = Object.keys(state[quarterId])
+                .filter(taskId => state[quarterId][taskId])
+                .map(taskId => taskId.replace('task_', ''));
+            if (completedIndices.length > 0) {
+                params.set(quarterId, completedIndices.join(','));
+            }
+        }
+        return params.toString();
+    }
+
+    function updateUrlWithState(state) {
+        const newHash = encodeStateToUrl(state);
+        history.replaceState(null, '', newHash ? `#${newHash}` : window.location.pathname + window.location.search);
+    }
+    
+    function renderRoadmap(state) {
+        currentRoadmapState = state;
+        const container = document.getElementById('roadmap-container');
+        if (!container) return;
+        container.innerHTML = roadmapData.map(quarter => {
+            const quarterState = state[quarter.id] || {};
+            const completedTasks = Object.values(quarterState).filter(Boolean).length;
+            const totalTasks = quarter.tasks.length;
+            const isQuarterComplete = totalTasks > 0 && completedTasks === totalTasks;
+            const statusText = isQuarterComplete ? 'Готово' : 'В работе';
+            const statusColor = isQuarterComplete ? 'text-success' : 'text-working';
+            const bgColor = isQuarterComplete ? 'bg-success/5 border-success/30' : 'bg-white border-gray-200';
+            const tasksHtml = quarter.tasks.map((taskText, index) => {
+                const taskId = `task_${index}`;
+                const isTaskComplete = quarterState[taskId] === true;
+                const icon = isTaskComplete
+                    ? `<svg class="h-5 w-5 text-success flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd" /></svg>`
+                    : `<svg class="h-5 w-5 text-gray-300 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM7 9a1 1 0 000 2h6a1 1 0 100-2H7z" clip-rule="evenodd" /></svg>`;
+                return `<li class="task-item flex items-start p-2 -mx-2 rounded-lg" data-quarter-id="${quarter.id}" data-task-id="${taskId}" role="button" tabindex="0">${icon}<span class="ml-3 ${isTaskComplete ? 'line-through text-gray-500' : 'text-gray-800'}">${taskText}</span></li>`;
+            }).join('');
+            return `<div class="content-section group p-4 border rounded-xl transition duration-300 ${bgColor}"><details class="group" ${quarter.id === 'Q1' ? 'open' : ''}><summary class="cursor-pointer list-none outline-none flex justify-between items-center pr-2"><div class="flex-1 min-w-0 flex items-center"><h4 class="text-lg font-bold text-accent">${quarter.title}</h4></div><div class="flex items-center space-x-3"><div class="px-3 py-1 text-xs font-bold rounded-full border ${isQuarterComplete ? 'border-success' : 'border-working'} ${statusColor} bg-white/50">${statusText} (${completedTasks}/${totalTasks})</div><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-gray-400 group-hover:text-accent transition duration-300 transform group-open:rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg></div></summary><ul class="mt-4 pt-4 border-t border-gray-100 space-y-2 text-sm">${tasksHtml}</ul></details></div>`;
+        }).join('');
+    }
+    
+    // --- Main Execution after DOM is loaded ---
+    document.addEventListener('DOMContentLoaded', () => {
+        // --- Drawer, TOC links, Search logic ---
+        const tocDrawer = document.getElementById('toc-drawer');
+        const overlay = document.getElementById('overlay');
+        const menuButton = document.getElementById('menuButton');
+        const closeDrawerButton = document.getElementById('closeDrawerButton');
+        
+        const openDrawer = () => {
+            if (window.innerWidth < 1024) {
+                tocDrawer.classList.remove('-translate-x-full');
+                overlay.classList.remove('hidden');
+                setTimeout(() => overlay.classList.add('opacity-100'), 10);
+                document.body.style.overflow = 'hidden';
+            }
+        };
+        const closeDrawer = () => {
+            tocDrawer.classList.add('-translate-x-full');
+            overlay.classList.remove('opacity-100');
+            setTimeout(() => overlay.classList.add('hidden'), 300);
+            document.body.style.overflow = '';
+        };
+        
+        menuButton.addEventListener('click', openDrawer);
+        closeDrawerButton.addEventListener('click', closeDrawer);
+        overlay.addEventListener('click', closeDrawer);
+        document.querySelectorAll('.toc-link').forEach(anchor => {
+            anchor.addEventListener('click', function(e) {
+                e.preventDefault();
+                const targetId = this.getAttribute('href');
+                document.querySelector(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                if (window.innerWidth < 1024) closeDrawer();
+            });
+        });
+        document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
+        
+        // --- Roadmap Initialization & Logic ---
+        const initialState = parseStateFromUrl();
+        renderRoadmap(initialState);
+        const roadmapContainer = document.getElementById('roadmap-container');
+        const handleTaskToggle = (taskItem) => {
+            if (!taskItem) return;
+            const { quarterId, taskId } = taskItem.dataset;
+            if (!currentRoadmapState[quarterId]) currentRoadmapState[quarterId] = {};
+            currentRoadmapState[quarterId][taskId] = !currentRoadmapState[quarterId][taskId];
+            renderRoadmap(currentRoadmapState);
+            updateUrlWithState(currentRoadmapState);
+        };
+        roadmapContainer.addEventListener('click', e => handleTaskToggle(e.target.closest('.task-item')));
+        roadmapContainer.addEventListener('keydown', e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                handleTaskToggle(e.target.closest('.task-item'));
+            }
+        });
+        window.addEventListener('hashchange', () => renderRoadmap(parseStateFromUrl()));
+    });
+</script>
+
+<!-- 3D Background Animation Script -->
+<script type="module">
+    document.addEventListener('DOMContentLoaded', () => {
+        try {
+            if (typeof THREE === 'undefined') {
+                console.error("Three.js library is not loaded. Skipping 3D animation.");
+                return;
+            }
+            
+            // --- Scene setup ---
+            const scene = new THREE.Scene();
+            const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            const renderer = new THREE.WebGLRenderer({
+                canvas: document.querySelector('#bg-canvas'),
+                alpha: true
+            });
+            
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            camera.position.setZ(50);
+            renderer.setClearColor(0x000000, 0);
+
+            // --- Particle system ---
+            const particleCount = 4000;
+            const positions = new Float32Array(particleCount * 3);
+            for (let i = 0; i < particleCount * 3; i++) {
+                positions[i] = (Math.random() - 0.5) * 100;
+            }
+            
+            const particlesGeometry = new THREE.BufferGeometry();
+            particlesGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            
+            const particlesMaterial = new THREE.PointsMaterial({
+                size: 0.08,
+                color: 0x94a3b8,
+                transparent: true,
+                opacity: 0.5,
+                blending: THREE.AdditiveBlending
+            });
+            
+            const particleSystem = new THREE.Points(particlesGeometry, particlesMaterial);
+            scene.add(particleSystem);
+
+            // --- Mouse interaction ---
+            let mouseX = 0;
+            let mouseY = 0;
+            document.addEventListener('mousemove', (event) => {
+                mouseX = event.clientX - window.innerWidth / 2;
+                mouseY = event.clientY - window.innerHeight / 2;
+            }, { passive: true });
+
+            // --- Animation loop ---
+            const clock = new THREE.Clock();
+            const animate = () => {
+                requestAnimationFrame(animate);
+                const elapsedTime = clock.getElapsedTime();
+                
+                particleSystem.rotation.y = elapsedTime * 0.02;
+                
+                camera.position.x += (mouseX * 0.0001 - camera.position.x) * 0.05;
+                camera.position.y += (-mouseY * 0.0001 - camera.position.y) * 0.05;
+                camera.lookAt(scene.position);
+
+                renderer.render(scene, camera);
+            };
+            
+            animate();
+
+            // --- Handle window resize ---
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        } catch (error) {
+            console.error("Failed to initialize 3D animation:", error);
+            const canvas = document.getElementById('bg-canvas');
+            if (canvas) canvas.style.display = 'none'; // Hide canvas on error
+        }
+    });
+</script>
+
+</div>
+</body>
+</html>
+
